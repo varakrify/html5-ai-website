@@ -1,0 +1,10 @@
+{
+  "version": "v1.0.0",
+  "commit_sha": "8a20a08ebf8ae5668a772c6132d0a2736049d174",
+  "source_dir": "welcome-site",
+  "files": ["index.html", "style.css", "script.js"],
+  "qa_approval": "Susan, 30 Nov 2026 (17/17 Pass)",
+  "pm_approval": "Lisa, 30 Nov 2026 (conditional)",
+  "approved": false,
+  "note": "DRAFT. Not watched by the workflow. To deploy, after final owner approval, add this file to deployment-requests/approved/ with approved=true."
+}
