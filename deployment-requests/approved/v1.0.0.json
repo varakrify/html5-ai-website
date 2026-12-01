@@ -1,0 +1,10 @@
+{
+  "version": "v1.0.0",
+  "commit_sha": "8a20a08ebf8ae5668a772c6132d0a2736049d174",
+  "source_dir": "welcome-site",
+  "files": ["index.html", "style.css", "script.js"],
+  "qa_approval": "Susan, 30 Nov 2026 (17/17 Pass)",
+  "pm_approval": "Lisa, 30 Nov 2026 (conditional)",
+  "owner_approval": "Tuktix, 1 Dec 2026",
+  "approved": true
+}
