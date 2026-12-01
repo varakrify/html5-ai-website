@@ -1,0 +1,93 @@
+name: Deploy Welcome Website (GitHub Pages)
+
+# Event-driven: runs ONLY when a request file is pushed to main under
+# deployment-requests/approved/. Pull requests, other pushes and the
+# infrastructure PR itself never trigger it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deployment-requests/approved/*.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-production
+  cancel-in-progress: false
+
+env:
+  APPROVED_SHA: 8a20a08ebf8ae5668a772c6132d0a2736049d174
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          set -euo pipefail
+          f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'deployment-requests/approved/*.json' | head -n1)
+          test -n "$f"
+          jq -e '.approved == true' "$f" >/dev/null
+          sha=$(jq -r .commit_sha "$f")
+          [ "$sha" = "$APPROVED_SHA" ] || { echo "Request SHA $sha != approved SHA"; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/main
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .version "$f")" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Assemble site (approved files only)
+        run: |
+          set -euo pipefail
+          mkdir _site
+          for f in index.html style.css script.js; do cp "welcome-site/$f" _site/; done
+          printf '{"version":"%s","commit":"%s","built_at":"%s"}\n' \
+            "${{ needs.validate.outputs.version }}" "${{ needs.validate.outputs.sha }}" "$(date -u +%FT%TZ)" > _site/release.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
+
+  report:
+    if: always() && needs.validate.result != 'skipped'
+    needs: [validate, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report result to monday.com
+        env:
+          MONDAY_API_TOKEN: ${{ secrets.MONDAY_API_TOKEN }}
+          ITEM_ID: '3398870190'
+          RESULT: ${{ needs.deploy.result }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SITE_URL: https://varakrify.github.io/html5-ai-website/
+        run: |
+          [ -n "$MONDAY_API_TOKEN" ] || { echo "MONDAY_API_TOKEN not set; skipping report"; exit 0; }
+          body="Alex/GitHub Actions deployment report: conclusion=$RESULT; commit=$SHA; run=$RUN_URL; live URL=$SITE_URL; at $(date -u +%FT%TZ)"
+          q=$(jq -n --arg id "$ITEM_ID" --arg b "$body" '{query:"mutation($i:ID!,$b:String!){create_update(item_id:$i,body:$b){id}}",variables:{i:$id,b:$b}}')
+          curl -sS -X POST https://api.monday.com/v2 -H "Authorization: $MONDAY_API_TOKEN" -H "Content-Type: application/json" -d "$q"
